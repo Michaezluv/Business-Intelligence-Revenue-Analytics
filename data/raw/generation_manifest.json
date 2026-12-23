@@ -1,0 +1,24 @@
+{
+  "seed": 42,
+  "window_start": "2023-01-01",
+  "window_end": "2025-12-31",
+  "row_counts": {
+    "customers": 4218,
+    "subscription_plans": 4,
+    "subscriptions_and_invoices": 58267,
+    "operating_expenses": 510,
+    "total": 62999
+  },
+  "clean_baseline_counts": {
+    "customers": 4200,
+    "subscription_plans": 3,
+    "subscriptions_and_invoices": 57767,
+    "operating_expenses": 504
+  },
+  "checksums_sha256": {
+    "customers.csv": "45081df6c009d526b6933a536d44bffb4d16028fb8c59a1972bb3955ea2471a0",
+    "subscription_plans.csv": "4a1d89b947f502ef9870fb7386f20b5d7ba9aaa224af9b9169a44a1c62d71b3a",
+    "subscriptions_and_invoices.csv": "3efa2be9f13534da08a81220d0ab2f3dd5e9117b81852cb4bcc2d98cb4fab043",
+    "operating_expenses.csv": "44dbfbe876aed7066838836274fa395132af5301fda9c7ec76bb5af8ec5a70b2"
+  }
+}

@@ -1,0 +1,258 @@
+-- Power BI measures for the BI Revenue Analytics model.
+-- Import these PostgreSQL tables (names must stay unchanged):
+--   fact_revenue, fact_expenses, fact_revenue_forecast,
+--   dim_customers, dim_plans, dim_date
+--
+-- Mark dim_date as the date table on dim_date[full_date].
+-- Create a dedicated measure table named _Measures and paste each measure.
+
+--------------------------------------------------
+-- Core revenue and profit
+--------------------------------------------------
+
+Total Revenue =
+SUM ( fact_revenue[net_revenue] )
+
+Gross Revenue =
+SUM ( fact_revenue[gross_revenue] )
+
+Total Discount =
+SUM ( fact_revenue[discount_amount] )
+
+Total COGS =
+SUM ( fact_revenue[cogs] )
+
+Gross Profit =
+SUM ( fact_revenue[gross_profit] )
+
+Gross Margin % =
+DIVIDE ( [Gross Profit], [Total Revenue] )
+
+-- Monthly recurring revenue: billed subscription revenue in the selected month.
+-- Churn events carry $0 net_revenue, so they do not inflate MRR.
+MRR =
+CALCULATE (
+    [Total Revenue],
+    fact_revenue[movement_type] <> "churn"
+)
+
+ARR =
+[MRR] * 12
+
+Total OpEx =
+SUM ( fact_expenses[amount] )
+
+Sales Marketing Spend =
+CALCULATE (
+    [Total OpEx],
+    fact_expenses[department] = "Sales & Marketing"
+)
+
+Net Profit =
+[Gross Profit] - [Total OpEx]
+
+Net Margin % =
+DIVIDE ( [Net Profit], [Total Revenue] )
+
+--------------------------------------------------
+-- Time intelligence (requires dim_date marked as date table)
+--------------------------------------------------
+
+MRR Prior Month =
+CALCULATE (
+    [MRR],
+    DATEADD ( dim_date[full_date], -1, MONTH )
+)
+
+MRR Prior Year =
+CALCULATE (
+    [MRR],
+    DATEADD ( dim_date[full_date], -1, YEAR )
+)
+
+MoM Growth % =
+DIVIDE ( [MRR] - [MRR Prior Month], [MRR Prior Month] )
+
+YoY Growth % =
+DIVIDE ( [MRR] - [MRR Prior Year], [MRR Prior Year] )
+
+Revenue Prior Month =
+CALCULATE (
+    [Total Revenue],
+    DATEADD ( dim_date[full_date], -1, MONTH )
+)
+
+Revenue MoM Growth % =
+DIVIDE ( [Total Revenue] - [Revenue Prior Month], [Revenue Prior Month] )
+
+--------------------------------------------------
+-- Retention
+--------------------------------------------------
+
+New Logos =
+CALCULATE (
+    DISTINCTCOUNT ( fact_revenue[customer_key] ),
+    fact_revenue[movement_type] = "new"
+)
+
+Churned Logos =
+CALCULATE (
+    DISTINCTCOUNT ( fact_revenue[customer_key] ),
+    fact_revenue[movement_type] = "churn"
+)
+
+Paying Customers =
+CALCULATE (
+    DISTINCTCOUNT ( fact_revenue[customer_key] ),
+    fact_revenue[movement_type] <> "churn"
+)
+
+Starting Customers =
+CALCULATE (
+    [Paying Customers],
+    DATEADD ( dim_date[full_date], -1, MONTH )
+)
+
+Churn Rate % =
+DIVIDE ( [Churned Logos], [Starting Customers] )
+
+-- Monthly NRR: current-month revenue from customers who paid last month,
+-- divided by those customers' prior-month revenue. Approximated in DAX by
+-- taking last month's paying customers and measuring this month's revenue.
+Cohort Revenue This Month =
+VAR PriorCustomers =
+    CALCULATETABLE (
+        VALUES ( fact_revenue[customer_key] ),
+        DATEADD ( dim_date[full_date], -1, MONTH ),
+        fact_revenue[movement_type] <> "churn"
+    )
+RETURN
+    CALCULATE (
+        [Total Revenue],
+        fact_revenue[customer_key] IN PriorCustomers
+    )
+
+Cohort Revenue Prior Month =
+CALCULATE (
+    [MRR],
+    DATEADD ( dim_date[full_date], -1, MONTH )
+)
+
+NRR % =
+DIVIDE ( [Cohort Revenue This Month], [Cohort Revenue Prior Month] )
+
+--------------------------------------------------
+-- Unit economics
+--------------------------------------------------
+
+Historical LTV =
+AVERAGEX (
+    VALUES ( dim_customers[customer_key] ),
+    CALCULATE ( [Gross Profit] )
+)
+
+CAC =
+DIVIDE ( [Sales Marketing Spend], [New Logos] )
+
+Avg Monthly Gross Profit per Customer =
+DIVIDE ( [Gross Profit], [Paying Customers] )
+
+CAC Payback Months =
+DIVIDE ( [CAC], [Avg Monthly Gross Profit per Customer] )
+
+--------------------------------------------------
+-- Movement / waterfall
+--------------------------------------------------
+
+New MRR =
+CALCULATE ( [Total Revenue], fact_revenue[movement_type] = "new" )
+
+Expansion Revenue =
+CALCULATE ( [Total Revenue], fact_revenue[movement_type] = "expansion" )
+
+Contraction Revenue =
+CALCULATE ( [Total Revenue], fact_revenue[movement_type] = "contraction" )
+
+Renewal Revenue =
+CALCULATE ( [Total Revenue], fact_revenue[movement_type] = "renewal" )
+
+Churned MRR Proxy =
+CALCULATE (
+    [MRR Prior Month],
+    fact_revenue[movement_type] = "churn"
+)
+
+--------------------------------------------------
+-- Forecast vs actuals
+--------------------------------------------------
+
+Champion Forecast MRR =
+CALCULATE (
+    SUM ( fact_revenue_forecast[point_forecast] ),
+    fact_revenue_forecast[is_champion] = TRUE (),
+    fact_revenue_forecast[metric_name] = "mrr"
+)
+
+Forecast Lo 80 =
+CALCULATE (
+    SUM ( fact_revenue_forecast[lo_80] ),
+    fact_revenue_forecast[is_champion] = TRUE ()
+)
+
+Forecast Hi 80 =
+CALCULATE (
+    SUM ( fact_revenue_forecast[hi_80] ),
+    fact_revenue_forecast[is_champion] = TRUE ()
+)
+
+Forecast Lo 95 =
+CALCULATE (
+    SUM ( fact_revenue_forecast[lo_95] ),
+    fact_revenue_forecast[is_champion] = TRUE ()
+)
+
+Forecast Hi 95 =
+CALCULATE (
+    SUM ( fact_revenue_forecast[hi_95] ),
+    fact_revenue_forecast[is_champion] = TRUE ()
+)
+
+-- Overlay series: actual MRR in history months, champion forecast after the last actual month.
+Actual or Forecast MRR =
+IF (
+    ISBLANK ( [MRR] ) || [MRR] = 0,
+    [Champion Forecast MRR],
+    [MRR]
+)
+
+Forecast vs Actuals =
+[Champion Forecast MRR] - [MRR]
+
+Forecast vs Actuals % =
+DIVIDE ( [Forecast vs Actuals], [MRR] )
+
+--------------------------------------------------
+-- Dynamic narrative cards
+--------------------------------------------------
+
+Executive Narrative =
+VAR MonthMRR = [MRR]
+VAR Growth = [MoM Growth %]
+VAR Churn = [Churn Rate %]
+VAR NRR = [NRR %]
+VAR Margin = [Gross Margin %]
+RETURN
+    "MRR is "
+        & FORMAT ( MonthMRR, "$#,##0" )
+        & " ("
+        & FORMAT ( Growth, "+0.0%;-0.0%" )
+        & " MoM). Gross margin is "
+        & FORMAT ( Margin, "0.0%" )
+        & ", logo churn is "
+        & FORMAT ( Churn, "0.00%" )
+        & ", and monthly NRR is "
+        & FORMAT ( NRR, "0.0%" )
+        & "."
+
+Retention Narrative =
+"SMB remains the churn hotspot. Use company size and industry slicers to isolate at-risk cohorts before the next renewal cycle."

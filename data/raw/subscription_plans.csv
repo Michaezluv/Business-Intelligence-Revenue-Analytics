@@ -1,0 +1,5 @@
+plan_id,plan_name,monthly_price,cogs_per_seat,billing_currency
+PLAN-ST,Starter ,29.0,6.4,USD
+PLAN-GR,growth,79.0,13.75,USD
+PLAN-EN,Enterprise,149.0,21.5,USD
+PLAN-ST,STARTER,29.0,6.4,USD
